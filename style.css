@@ -115,3 +115,18 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--surface-3);borde
 .toast{position:fixed;left:16px;right:16px;bottom:16px;z-index:20;padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:13.5px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
 .toast.on{opacity:1;transform:none}
 .landing{padding:40px 20px;text-align:center}
+
+/* email */
+.mail .cv{grid-column:1/-1;font-size:13px}
+.mailact{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.mail details.fx{margin-top:10px}
+@media (max-width:380px){nav.tabs button{padding:9px 9px 10px}}
+/* import and coverage limits */
+input[type=number]{width:72px;min-height:34px;padding:5px 8px;border-radius:10px;border:1px solid var(--surface-2);background:var(--surface)}
+input[type=file]{width:100%;font-size:13px}
+table.lim{width:100%;border-collapse:collapse;font-size:13.5px;margin-bottom:6px}
+table.lim th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:4px 0}
+table.lim td{padding:4px 0;border-top:1px solid var(--surface-2)}
+.conflict.flag-support,.conflict.flag-over{background:var(--warn-soft)}
+.conflict.flag-support b,.conflict.flag-over b{color:inherit}
+h3 .count{margin-left:6px}
