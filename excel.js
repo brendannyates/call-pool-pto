@@ -3,7 +3,8 @@
    password the user types into the pane, then locked again with the same options. The password is never stored. */
 const XL = (() => {
   "use strict";
-  const PTO = "PTO", DASH = "Dashboard", MAXROW = 300;
+  const PTO = "PTO", DASH = "Dashboard", SETTINGS = "Settings", MAXROW = 300;
+  const PDB = "Provider Database", TPL = "Email Template", CONTACTS_SHEET = "Email Contacts", CONTACTS = "Tbl_CP_Contacts";
   class UserError extends Error {}
   class NeedPassword extends Error { constructor(sheets) { super("Sheet password needed"); this.sheets = sheets; } }
   class BadPassword extends Error { constructor() { super("That password didn't unlock the sheet."); } }
@@ -18,17 +19,23 @@ const XL = (() => {
     return Excel.run(async ctx => {
       const wb = ctx.workbook, wss = wb.worksheets;
       const pto = wss.getItemOrNullObject(PTO), dash = wss.getItemOrNullObject(DASH);
+      const pdb = wss.getItemOrNullObject(PDB), tpl = wss.getItemOrNullObject(TPL), tC = wb.tables.getItemOrNullObject(CONTACTS);
       const tA = wb.tables.getItemOrNullObject("Tbl_Yr_Assignments");
       const tW = wb.tables.getItemOrNullObject("Wk_Start_Date"), tR = wb.tables.getItemOrNullObject("Cov_Wk_Range");
+      const set = wss.getItemOrNullObject(SETTINGS);
       await ctx.sync();
       tick(0);
+      const setR = set.isNullObject ? null : set.getUsedRangeOrNullObject(false).load("values,rowIndex,columnIndex");
       if (pto.isNullObject) throw new UserError("This workbook has no “PTO” sheet. Open the Call Pool workbook and try again.");
       const colA = pto.getRange("A1:A" + MAXROW).load("values");
       const used = pto.getUsedRange(true).load("columnIndex,columnCount");
       const head = pto.getRange("B2").load("formulas");
       pto.protection.load("protected");
       let dr = null;
-      if (!dash.isNullObject) { dr = dash.getRange("B3:D14").load("values,formulas"); dash.protection.load("protected"); }
+      if (!dash.isNullObject) { dr = dash.getRange("B3:I14").load("values,formulas"); dash.protection.load("protected"); }
+      const pdbR = pdb.isNullObject ? null : pdb.getUsedRangeOrNullObject(true).load("values");
+      const tplR = tpl.isNullObject ? null : tpl.getUsedRangeOrNullObject(true).load("values");
+      const cR = tC.isNullObject ? null : tC.getRange().load("values");
       const av = tA.isNullObject ? null : tA.getRange().load("values");
       const wv = tW.isNullObject ? null : tW.getDataBodyRange().load("values");
       const rv = tR.isNullObject ? null : tR.getDataBodyRange().load("values");
@@ -45,22 +52,36 @@ const XL = (() => {
 
       const dateCol = new Map(); let minDate = Infinity, maxDate = -Infinity;
       dates.values[0].forEach((v, i) => { if (i >= 3 && typeof v === "number" && v > 30000) { if (!dateCol.has(v)) dateCol.set(v, i); minDate = Math.min(minDate, v); maxDate = Math.max(maxDate, v); } });
-      const weeks = [];
-      if (wv && rv) wv.values.forEach((r, i) => { const mon = r[0], label = String((rv.values[i] || [])[0] || "").trim(); if (typeof mon === "number" && label) weeks.push({ label, mon }); });
+      /* coverage weeks: found by the "Week Start Date" and "Coverage Week" headers on Settings; the old table names are a fallback */
+      let weeks = [], weekRefs = null;
+      const found = setR && !setR.isNullObject ? CP.findWeekColumns(setR.values) : null;
+      if (found) {
+        weeks = found.weeks;
+        /* whole columns, so weeks added later are picked up; the header text never matches a week label */
+        const abs = j => { const L = colL(setR.columnIndex + j); return `${SETTINGS}!$${L}:$${L}`; };
+        weekRefs = { mon: abs(found.monCol), label: abs(found.labelCol) };
+      } else if (wv && rv) wv.values.forEach((r, i) => { const mon = r[0], label = String((rv.values[i] || [])[0] || "").trim(); if (typeof mon === "number" && label) weeks.push({ label, mon }); });
       tick(2, { weeks });
       const assign = {};
       if (av) av.values.slice(1).forEach(r => { const k = String(r[0] || "").trim(); if (k) assign[k] = r.slice(1, 9).map(x => CP.xtrim(x)); });
+      // Dashboard "Email Sent" column: found by its header in row 6
+      const sentJ = dr ? dr.values[3].findIndex(v => /^email sent$/i.test(CP.xtrim(v))) : -1;
       const d = dr ? {
         week: String(dr.values[0][0] || "").trim(),
-        rows: dr.values.slice(4).map((r, i) => ({ row: 7 + i, num: +r[0], onCall: CP.xtrim(r[1]), covering: String(r[2] == null ? "" : r[2]), formula: String(dr.formulas[4 + i][2] || "") })),
+        rows: dr.values.slice(4).map((r, i) => ({ row: 7 + i, num: +r[0], onCall: CP.xtrim(r[1]), covering: String(r[2] == null ? "" : r[2]), formula: String(dr.formulas[4 + i][2] || ""), sent: sentJ < 0 ? "" : CP.xtrim(r[sentJ]) })),
+        sentCol: sentJ < 0 ? "" : colL(1 + sentJ),
         protected: dash.protection.protected
       } : null;
+      const has = r => r && !r.isNullObject;
       return {
-        sections, dateRow, dateCol, minDate, maxDate, lastCol, weeks, assign, dash: d,
+        sections, dateRow, dateCol, minDate, maxDate, lastCol, weeks, weekRefs, assign, dash: d,
+        db: has(pdbR) ? CP.parseProviderDb(pdbR.values) : [], hasDb: !pdb.isNullObject,
+        template: has(tplR) ? CP.templateLines(tplR.values) : null,
+        contacts: cR ? CP.parseContacts(cR.values) : null,
         ptoProtected: pto.protection.protected,
         installed: { pto: CP.isOurs(probe.formulas[0][0], "pto") && CP.isOurs(probe.formulas[0][1], "leave") && String(head.formulas[0][0]).startsWith("="),
           dash: !!d && d.rows.every(r => !(r.num >= 1 && r.num <= 8) || CP.isOurs(r.formula, "covering")) },
-        tables: { assign: !!av, weeks: !!(wv && rv) }
+        tables: { assign: !!av, weeks: weeks.length > 0, weeksBy: found ? "headers" : wv && rv ? "tables" : "" }
       };
     });
   }
@@ -122,6 +143,29 @@ const XL = (() => {
     });
   }
 
+  /* every PTO row from..to in one read: { from, to, values } (plain data, so full screen can get it from the pane) */
+  async function readBlockRaw(model, from, to) {
+    from = Math.max(from, model.minDate); to = Math.min(to, model.maxDate);
+    if (!(to >= from)) return { from, to, values: [] };
+    const { c0, n } = span(model, from, to);
+    return Excel.run(async ctx => {
+      const r = ctx.workbook.worksheets.getItem(PTO).getRangeByIndexes(0, c0, MAXROW, n).load("values");
+      await ctx.sync();
+      return { from, to, values: r.values };
+    });
+  }
+  /* the same as codeAt(row, serial) (rows 1-based) */
+  const readBlock = async (model, from, to) => CP.blockReader(await readBlockRaw(model, from, to));
+
+  /* writes [{row, start, values}] runs (from CP.changeRuns) in one unlocked pass */
+  async function writeRuns(model, runs, password) {
+    const spans = runs.map(g => ({ g, ...span(model, g.start, g.start + g.values.length - 1) }));
+    return withUnlocked([PTO], password, async ctx => {
+      const ws = ctx.workbook.worksheets.getItem(PTO);
+      spans.forEach(({ g, c0 }) => { ws.getRangeByIndexes(g.row - 1, c0, 1, g.values.length).values = [g.values]; });
+    });
+  }
+
   /* puts a merged header that starts in B (e.g. "January" over B1:AF2) back over D.. so B:C are free */
   async function freeHeader(ctx, ws, cell) {
     const ma = ws.getRange(cell).getMergedAreasOrNullObject(); ma.load("address");
@@ -153,7 +197,7 @@ const XL = (() => {
       const top = pto.getRange("B1:C2"); top.format.font.bold = true; top.format.horizontalAlignment = "Center"; top.format.fill.color = "#F2F2F2";
       for (const s of model.sections) {
         const h = pto.getRange(`B${s.head}:C${s.head}`); h.values = [["PTO", "Leave"]]; h.format.font.bold = true; h.format.horizontalAlignment = "Center";
-        const rows = []; for (let r = s.first; r <= s.last; r++) rows.push([CP.FORMULAS.pto(r, model.dateRow), CP.FORMULAS.leave(r, model.dateRow)]);
+        const rows = []; for (let r = s.first; r <= s.last; r++) rows.push([CP.FORMULAS.pto(r, model.dateRow, model.weekRefs), CP.FORMULAS.leave(r, model.dateRow, model.weekRefs)]);
         const body = pto.getRange(`B${s.first}:C${s.last}`);
         body.formulas = rows; body.format.horizontalAlignment = "Left"; body.format.wrapText = false; body.format.font.bold = false;
       }
@@ -190,10 +234,34 @@ const XL = (() => {
   }
   async function refreshDashboard(password) { return withUnlocked([DASH], password, async ctx => { await fitDashboard(ctx); }); }
 
+  /* Dashboard › Email Sent for one pool row */
+  async function markSent(row, col, text, password) {
+    return withUnlocked([DASH], password, async ctx => { ctx.workbook.worksheets.getItem(DASH).getRange(col + row).values = [[text]]; });
+  }
+
+  /* Email Contacts sheet + table (Role | Name | Clinic | Call Pool | Email). Creates it, or adds rows that are missing. Returns rows added. */
+  async function syncContacts(model) {
+    const ptoNames = CP.providers(model.sections);
+    const rows = CP.contactSeed(model.db, ptoNames, model.contacts || []);
+    return Excel.run(async ctx => {
+      const wb = ctx.workbook, t = wb.tables.getItemOrNullObject(CONTACTS);
+      await ctx.sync();
+      if (!t.isNullObject) { if (rows.length) t.rows.add(null, rows); await ctx.sync(); return rows.length; }
+      let ws = wb.worksheets.getItemOrNullObject(CONTACTS_SHEET); await ctx.sync();
+      if (ws.isNullObject) ws = wb.worksheets.add(CONTACTS_SHEET);
+      const all = [CP.CONTACT_HEAD].concat(rows.length ? rows : [["", "", "", "", ""]]);
+      ws.getRange("A1:E" + all.length).values = all;
+      const tb = wb.tables.add(`'${CONTACTS_SHEET}'!A1:E${all.length}`, true); tb.name = CONTACTS;
+      [110, 190, 90, 80, 240].forEach((w, i) => { ws.getRange(colL(i) + ":" + colL(i)).format.columnWidth = w; });
+      await ctx.sync();
+      return rows.length;
+    });
+  }
+
   async function goTo(sheet, address) {
     return Excel.run(async ctx => { const ws = ctx.workbook.worksheets.getItem(sheet); ws.activate(); ws.getRange(address).select(); await ctx.sync(); });
   }
 
-  return { PTO, DASH, MAXROW, UserError, NeedPassword, BadPassword, readModel, readWeek, readRow, writeRow, install, refreshDashboard, goTo, colL };
+  return { PTO, DASH, CONTACTS_SHEET, MAXROW, UserError, NeedPassword, BadPassword, readModel, readWeek, readRow, readBlock, readBlockRaw, writeRow, writeRuns, install, refreshDashboard, markSent, syncContacts, goTo, colL };
 })();
 if (typeof module === "object" && module.exports) module.exports = XL;

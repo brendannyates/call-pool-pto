@@ -1,6 +1,16 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-import-coverage",
+      "date": "2026-12-11",
+      "bullets": [
+        "New: Import tab. Choose the time-off export (CSV) and it fills in the PTO tab. Approved requests become P, or 1/2 Day P when under 6 hours a day, and canceled ones are cleared. You see every change before you press Update PTO tab.",
+        "New: Coverage flags on This week, Log time off and Import. They show when the on-call provider is out, a pool is over its PTO limit, someone would cover more than 2 people (organize additional support), or no one is covering.",
+        "New: Setup › Coverage limits. Turn flagging on or off for each call pool and set the most providers who can be out at once (starts at 2).",
+        "New: Email tab. It builds each pool's weekly on-call email from the Email Template sheet, with the PTO list, buddy days and CCs, and opens it as an Outlook draft. Mark sent fills in Dashboard › Email Sent."
+      ]
+    },
+    {
       "id": "2026-11-08-bell-home",
       "date": "2026-11-08",
       "bullets": [
